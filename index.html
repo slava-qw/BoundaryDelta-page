@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BoundaryDelta — Efficient Diffusion Sampling · ICLR 2027</title>
+<meta name="description" content="Explore how BoundaryDelta preserves a 50-step diffusion trajectory with as few as 10 model evaluations. Compare paired Qwen-Image outputs on DrawBench.">
+<meta name="theme-color" content="#ffffff">
+<meta property="og:title" content="BoundaryDelta | ICLR 2027">
+<meta property="og:description" content="Spline-Integrated Average-Velocity Prediction for Efficient Diffusion Sampling">
+<link rel="icon" href="mark.svg">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="assets/manrope.woff2">
+<link rel="stylesheet" href="assets/katex/katex.min.css">
+<link rel="stylesheet" href="styles.css">
+<script defer src="assets/katex/katex.min.js"></script>
+<link rel="canonical" href="https://slava-qw.github.io/BoundaryDelta-page/">
+<meta property="og:url" content="https://slava-qw.github.io/BoundaryDelta-page/">
+<script defer src="assets/samples.js"></script>
+<script defer src="assets/baseline-costs.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body id="top">
+<a href="#main" class="skip">Skip to main content</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="doc" viewBox="0 0 24 24"><path d="M14 2H5a1 1 0 0 0-1 1v18a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V8zM14 2v6h6M8 12h8M8 16h6"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+</svg>
+<header>
+<a class="brand" href="#top"><img src="mark.svg" width="39" height="36" alt="">ICLR 2027</a>
+<nav aria-label="Page"><a href="#compare">Compare</a><a href="#method">Method</a><a href="#results">Results</a><a href="#citation">Citation</a></nav>
+</header>
+<main id="main">
+<section class="intro" aria-labelledby="title">
+<svg id="waves" aria-hidden="true" viewBox="0 0 1440 360" preserveAspectRatio="none"></svg>
+<h1 id="title">BoundaryDelta</h1>
+<p class="subtitle">Spline-Integrated Average-Velocity Prediction<br> for Efficient Diffusion Sampling</p>
+<p class="authors"><a href="https://slava-qw.github.io/">Viacheslav Iablochnikov<sup>1</sup></a> <span>Tong Zhao<sup>2</sup></span> <a href="https://icoz69.github.io/">Chi Zhang<sup>3</sup></a></p>
+<p class="schools"><span><sup>1</sup>MBZUAI</span> <span><sup>2</sup>Zhejiang University</span> <span><sup>3</sup>Westlake University</span></p>
+<div class="actions">
+<a class="button primary" href="https://openreview.net/pdf?id=lGdT4Lf7Bc"><svg aria-hidden="true"><use href="#doc"/></svg>Paper</a>
+<a class="button" href="https://openreview.net/forum?id=lGdT4Lf7Bc">OpenReview<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+<a class="button" href="#citation"><span class="braces" aria-hidden="true">{ }</span>BibTeX</a>
+</div>
+</section>
+<section class="viewer wide" id="compare" aria-label="Interactive Qwen-Image output comparison">
+<div id="stage" data-sample="147">
+<div class="imagepair">
+<img id="ours" src="assets/147-bd17.webp" width="1664" height="928" fetchpriority="high" alt="BoundaryDelta, 17 calls: tiger in a lab coat">
+<img id="other" src="assets/147-full50.webp" width="1664" height="928" fetchpriority="high" alt="Full sampler, 50 calls: tiger in a lab coat">
+</div>
+<div class="tag left"><span id="baseline">FULL</span><span id="leftcount">50 calls</span></div>
+<div class="tag right">BoundaryDelta<span id="rightcount">17 calls</span></div>
+<div class="tag speed"><b id="speed">2.84×</b> speedup vs FULL-50</div>
+<div class="split" aria-hidden="true"><span><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5"/></svg></span></div>
+<input type="range" min="0" max="100" value="50" aria-label="Visible share of the baseline image" id="reveal">
+<button id="expandBtn" aria-label="View full images"><svg aria-hidden="true"><use href="#expand"/></svg></button>
+</div>
+<dialog aria-label="Full comparison" id="lightbox"></dialog>
+<div class="deck">
+<div id="thumbs" role="group" aria-label="Choose DrawBench example"></div>
+<div class="settings"><select id="reference" aria-label="Compare BoundaryDelta with"><option value="full">FULL-50</option><option value="mc">MeanCache</option><option value="native">Reduced-step</option></select>
+<div class="seg" id="budget" role="group" aria-label="BoundaryDelta model calls"><button data-n="10">10 calls</button><button data-n="17" aria-pressed="true">17 calls</button><button data-n="25">25 calls</button></div></div>
+</div>
+<p id="prompt" aria-live="polite"></p>
+<p id="caption">Same prompt and noise, Qwen-Image, seed 42. Drag the divider to compare.</p>
+</section>
+<article>
+<section id="method">
+<h2>50 steps, <span id="callTitle">17</span> model calls</h2>
+<p class="lead">What if we could skip expensive transformer calls without skipping any steps? BoundaryDelta keeps all 50 steps from noise to image and chooses where to evaluate the model.</p>
+<figure class="schedule">
+<div class="fighead"><strong>Qwen-Image schedule</strong><div class="seg" role="group" aria-label="Choose a model call budget"><button data-n="10">10 calls</button><button data-n="17" aria-pressed="true">17 calls</button><button data-n="25">25 calls</button></div></div>
+<div class="timeline">
+<div class="track" id="track" aria-hidden="true"></div>
+<input type="range" min="1" max="50" value="24" name="step" id="step" aria-label="Explore the 50 sampling steps">
+</div>
+<div class="legend"><span>Noise</span><span>Drag to explore</span><span>Image</span></div>
+<div class="readstep"><button id="prev" aria-label="Previous step">‹</button><p id="readout" aria-live="polite"></p><button id="next" aria-label="Next step">›</button></div>
+<figcaption id="stats" aria-live="polite"></figcaption>
+</figure>
+<div class="explain" id="spline" style="scroll-margin-top:32px">
+<div><h3>From velocity to displacement</h3>
+<p>Two velocity curves can start and end at the same values yet produce different displacements. A rise early in the step contributes more to the average than the same rise near the end.</p>
+<p>We model each cached step with a <strong>cubic Hermite spline</strong>. Its shape depends on four quantities: a velocity and a slope at each end. A cubic is the lowest-degree polynomial that can match all four in general.</p>
+<p>We estimate these quantities from the last two model calls and the current latent. Integrating the spline gives the average velocity for the update:</p>
+<div class="equation" data-tex>x_{n+1} = x_n + \Delta t_n \, \color{#204dee}{w_n^{\mathrm{BD}}}</div>
+<p class="equationNote">The signed step size <span data-tex>\Delta t_n</span> converts the average velocity <span class="accent" data-tex>w_n^{\mathrm{BD}}</span> into displacement.</p>
+</div>
+<figure class="curve">
+<div class="seg" role="group" aria-label="Show the same displacement in two ways"><button data-shape="curve" aria-pressed="true">Hermite spline</button><button data-shape="mean" aria-pressed="false">Step average</button></div>
+<svg id="profile" viewBox="0 0 360 213" role="img" aria-label="One illustrative velocity component over a normalized step. The blue spline has fixed endpoints. Orange tangents show its slopes. The dashed line marks the mean.">
+<defs><pattern id="shade" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M1 0V7" stroke="#729aff" stroke-width="2"/></pattern></defs>
+<path d="M36 30V180H338M324 50V180" stroke="#96a9ce" fill="none"/>
+<g id="family" fill="none" stroke="#c7d7ff" stroke-width="1.2"></g>
+<path id="area" d="M36 146C132 138 228 74 324 50V180H36Z" fill="url(#shade)"/>
+<path id="line" d="M36 146C132 138 228 74 324 50" fill="none" stroke="#204dee" stroke-width="3.5"/>
+<path id="mean" d="M36 102H324" stroke="#111a35" stroke-width="1.6" stroke-dasharray="5 4"/>
+<path id="tangents" stroke="#dc6217" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+<circle cx="36" cy="146" r="5" fill="#244bda"/><circle cx="324" cy="50" r="5" stroke-width="2" stroke="#244bda" fill="white"/>
+<g font-size="13" fill="#394667"><text x="32" y="20">Velocity</text><text id="avgLabel" x="46" y="92">Average</text><text x="324" y="30" text-anchor="end" fill="#244bda">Forecast R</text><text x="23" y="150" fill="#244bda" text-anchor="end">L</text><text x="36" y="201">τ = 0</text><text x="180" y="201" text-anchor="middle">One cached step</text><text x="324" y="201" text-anchor="end">τ = 1</text></g>
+</svg>
+<div class="bend">
+<label for="bend">Provisional velocity <span data-tex>\widetilde U_n</span></label>
+<input type="range" id="bend" min="-50" max="150" value="25" step="5" name="bend" aria-describedby="shapeNote">
+<div class="legend"><span>Later rise</span><span>Earlier rise</span></div>
+</div>
+<figcaption id="shapeNote" aria-live="polite">Vary the slopes while holding both endpoints fixed.</figcaption>
+</figure>
+</div>
+<details class="derivation"><summary>From the Hermite basis to the BoundaryDelta update</summary>
+<h4 id="basis">Four constraints, one cubic</h4>
+<p>Let <span data-tex>\tau</span> run from 0 to 1 over one step. Write <span data-tex>L,R</span> for the endpoint velocities and <span data-tex>s_L,s_R</span> for the slopes with respect to <span data-tex>\tau</span>. Each Hermite basis function controls just one of these four quantities:</p>
+<div class="formula hermite"><div data-tex>\widehat V_n(\tau) = h_{00}(\tau)L + h_{01}(\tau)R</div><div data-tex>{}+ h_{10}(\tau)s_L + h_{11}(\tau)s_R.</div></div>
+<figure class="composition">
+<div class="basis">
+<div><b>Left value</b><svg viewBox="0 0 180 124" aria-hidden="true"><path d="M15 100 C65 100 115 12 165 12" transform="translate(180 0) scale(-1 1)"/></svg><span data-tex>h_{00}=2\tau^3-3\tau^2+1</span></div>
+<div><b>Right value</b><svg viewBox="0 0 180 124" aria-hidden="true"><path d="M15 100 C65 100 115 12 165 12"/></svg><span data-tex>h_{01}=-2\tau^3+3\tau^2</span></div>
+<div><b>Left slope</b><svg viewBox="0 0 180 124" aria-hidden="true"><path d="M15 100 C65 70.666667 115 100 165 100"/></svg><span data-tex>h_{10}=\tau^3-2\tau^2+\tau</span></div>
+<div><b>Right slope</b><svg viewBox="0 0 180 124" aria-hidden="true"><path d="M15 100 C65 100 115 129.333333 165 100"/></svg><span data-tex>h_{11}=\tau^3-\tau^2</span></div>
+</div>
+<figcaption>Take <span data-tex>L=1</span>, <span data-tex>R=5</span> and slopes <span data-tex>s_L=1</span>, <span data-tex>s_R=3</span>. Drag the slider to see how the four terms add up at time <span data-tex>\tau</span>. Turn the slopes off and on: the curve bends, but its endpoints stay fixed.</figcaption>
+<div class="assembly">
+<div class="terms" role="group" aria-label="Terms to include in the sum">
+<label><input type="checkbox" checked aria-label="Include left value"><span data-tex>L\,h_{00}</span><span class="product"></span><b></b></label>
+<label><input type="checkbox" checked aria-label="Include right value"><span data-tex>R\,h_{01}</span><span class="product"></span><b></b></label>
+<label><input type="checkbox" checked aria-label="Include left slope"><span data-tex>s_L\,h_{10}</span><span class="product"></span><b></b></label>
+<label><input type="checkbox" checked aria-label="Include right slope"><span data-tex>s_R\,h_{11}</span><span class="product"></span><b></b></label>
+<div class="total"><span id="sumName">Velocity</span><output id="sumValue" for="basisTime"></output></div>
+<div class="stepMean"><span>Average over the step</span><output id="sumMean"></output></div>
+</div>
+<div class="sumPlot">
+<svg id="sumPlot" viewBox="0 0 360 200" role="img" aria-labelledby="sumDescription">
+<title id="sumDescription">Velocity from the selected basis terms</title>
+<path d="M30 23V164H330M330 23V164M30 44H330M30 140H330" stroke="#bfcee7" stroke-dasharray="3 3" fill="none"/>
+<path id="sumBand" fill="#204dee" fill-opacity=".11"/>
+<path id="comparison" stroke="#677b9e" stroke-width="1.8" stroke-dasharray="5 4" fill="none"/>
+<path id="sumCurve" stroke="#204dee" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+<path id="sumGuide" stroke="#204dee" stroke-dasharray="3 3"/>
+<circle id="sumPoint" r="5.5" fill="#204dee" stroke="white" stroke-width="2"/>
+<g fill="#445579" font-size="12">
+<text x="30" y="15">Velocity</text><text x="19" y="48" text-anchor="end">5</text><text x="19" y="144" text-anchor="end">1</text><text x="19" y="168" text-anchor="end">0</text>
+<text x="30" y="192">0</text><text x="330" y="192" text-anchor="end">1</text>
+</g>
+</svg>
+<input type="range" id="basisTime" min="0" max="1" step="0.1" value="0.5" aria-label="Normalized time within the step">
+<div class="plotKey"><span id="curveName">Full spline</span><span id="compareName">Zero slopes</span></div>
+</div>
+</div>
+</figure>
+<p>For the update we need the average over the whole step. Each value function has area <span data-tex>1/2</span>. The two slope functions have opposite signed areas, <span data-tex>1/12</span> and <span data-tex>-1/12</span>. The average is therefore the midpoint of the endpoint velocities plus a correction for the difference in slopes:</p>
+<div class="formula" data-tex>\int_0^1 \widehat V_n(\tau)\,d\tau = \frac{L+R}{2}+\frac{s_L-s_R}{12}.</div>
+<h4>Estimating the boundaries from past calls</h4>
+<p>At cached step <span data-tex>n</span>, the last two transformer calls were at steps <span data-tex>p</span> and <span data-tex>m</span>, with <span data-tex>p &lt; m &lt; n</span>. We use the latest velocity <span data-tex>V_m</span> at the left boundary. To forecast the right boundary, we add the change observed between the two calls:</p>
+<div class="formula" data-tex>L = V_m, \qquad R = V_m + (V_m - V_p).</div>
+<p>From the last anchor <span data-tex>X_m</span> to the current latent <span data-tex>x_n</span>, we know the displacement and the elapsed time <span data-tex>h_n=t_n-t_m</span>. Their ratio gives the average velocity <span data-tex>U_{m:n}</span> over that interval. We scale its deviation from <span data-tex>V_m</span> to estimate a provisional average for the new step:</p>
+<div class="formula pair"><div data-tex>U_{m:n} = \frac{x_n-X_m}{h_n},</div><div data-tex>\widetilde U_n = V_m + \frac{\Delta t_n}{h_n}(U_{m:n}-V_m).</div></div>
+<p>We set <span data-tex>s_L=\widetilde U_n-L</span> and <span data-tex>s_R=R-\widetilde U_n</span>. These are the two orange tangents in the illustration. Substituting the slopes into the integral gives:</p>
+<div class="formula resultMath"><div data-tex>w_n^{\mathrm{BD}} = \int_0^1 \widehat V_n(\tau)\,d\tau</div><div data-tex>{}=\frac{5}{12}(L+R) + \frac{1}{6}\widetilde U_n.</div></div>
+<p>In practice, we evaluate the weighted sum. No intermediate samples or extra transformer calls are needed. The two anchors stay fixed until the next model call.</p>
+<a class="sourceLink" href="https://openreview.net/pdf?id=lGdT4Lf7Bc#page=5">Section 4, equations 7–11 ↗</a>
+</details>
+<h3>Where should the model run?</h3>
+<p>Two schedules with the same call count can leave very different gaps. We keep the first two calls fixed, then swap later calls with cached steps. For each candidate we compare the final latent with FULL-50 using the same development prompts and noise. This captures errors that accumulate over the entire trajectory.</p>
+<p>We do this search offline. Once selected, a schedule works across new prompts without training the model or repeating the search for each image.</p>
+</section>
+<section id="results">
+<h2>Preserving the original image</h2>
+<p class="lead" id="finding" aria-live="polite"></p>
+<figure class="lineup">
+<div class="seg" role="group" aria-label="Call budget for all comparisons"><button data-n="10">10 calls</button><button data-n="17" aria-pressed="true">17 calls</button><button data-n="25">25 calls</button></div>
+<div class="gridLabels"><span>FULL-50</span><strong>BoundaryDelta</strong><select aria-label="Side-by-side baseline" id="gridRef"><option value="mc">MeanCache</option><option value="native">Reduced-step</option></select></div>
+<div id="grid"></div>
+<figcaption>Same prompt and starting noise in each row. BoundaryDelta uses <b id="gridBudget">17</b> calls. <span id="gridCost"></span> Select a row to compare at full size.</figcaption>
+</figure>
+<h3>Results on DrawBench</h3>
+<div class="seg metricSwitch" role="group" aria-label="Type of evaluation"><button data-metric="fidelity" aria-pressed="true">Fidelity to FULL-50</button><button data-metric="quality" aria-pressed="false">Reference-free scores</button></div>
+<table>
+<caption id="metricCaption">Qwen-Image, seed 42</caption>
+<thead><tr id="columns"></tr></thead>
+<tbody id="scores"></tbody>
+</table>
+<p class="note" id="metricNote"></p>
+<p class="note">Speedup is the median of paired steady-state ratios to FULL-50 and excludes offline preparation. At 25 calls, BoundaryDelta has 168 valid timing pairs. All image and latent metrics use 200 prompts.</p>
+<details><summary>What if MeanCache gets the same schedule search?</summary>
+<p>We gave both predictors the same ten development prompts, eight starting schedules and 200 candidate evaluations per optimizer seed. At 25 calls, BoundaryDelta reduced LPIPS by 12.36% and L1 by 9.49% relative to searched MeanCache. At 17 calls, L1 fell by 7.08%. These differences remained significant after Holm correction across 16 paired tests. Searched MeanCache had lower fidelity error at 10 calls. See Table 3 and Appendix D.2.</p></details>
+</section>
+<section class="transfer">
+<h2>Beyond Qwen-Image</h2>
+<p class="lead">The same update applies whether the final latent becomes an image or a 3D shape. We search a separate schedule for each model and call budget.</p>
+<div class="study">
+<div><h3>Stable Diffusion 3.5 Medium</h3>
+<p>BoundaryDelta leads on seven of eight metrics at both budgets in the exact-call comparison. At 17 calls it reaches an LPIPS of 0.0701 against FULL-50, compared with 0.3323 for native 17-step sampling.</p></div>
+<figure>
+<div class="triptych"><span>FULL-50</span><strong>BoundaryDelta</strong><span>Reduced-step</span>
+<a href="assets/penguin-full-original.png" title="Open original PNG"><img src="assets/penguin-full-original.png" alt="Rainbow penguin, FULL-50, 50 calls" width="1024" height="1024" loading="lazy"></a>
+<a href="assets/penguin-bd-original.png" title="Open original PNG"><img src="assets/penguin-bd-original.png" alt="Rainbow penguin, BoundaryDelta, 10 calls" width="1024" height="1024" loading="lazy"></a>
+<a href="assets/penguin-native-original.png" title="Open original PNG"><img src="assets/penguin-native-original.png" alt="Rainbow penguin, reduced-step, 10 calls" width="1024" height="1024" loading="lazy"></a>
+<a href="assets/window-full-original.png" title="Open original PNG"><img src="assets/window-full-original.png" alt="Stained-glass burger, FULL-50, 50 calls" width="1024" height="1024" loading="lazy"></a>
+<a href="assets/window-bd-original.png" title="Open original PNG"><img src="assets/window-bd-original.png" alt="Stained-glass burger, BoundaryDelta, 17 calls" width="1024" height="1024" loading="lazy"></a>
+<a href="assets/window-native-original.png" title="Open original PNG"><img src="assets/window-native-original.png" alt="Stained-glass burger, reduced-step, 17 calls" width="1024" height="1024" loading="lazy"></a>
+</div><figcaption>10 calls (top) and 17 calls (bottom) for the accelerated methods. Examples from the paper’s SD3.5 comparison.</figcaption></figure>
+</div>
+<div class="study">
+<div><h3>Image to 3D</h3>
+<p>With Hunyuan3D-Shape-v2.1 Small, 17 calls keep geometry scores close to FULL-50 across 50 held-out objects. Average denoising time falls from 5.51 to 1.85 seconds, excluding mesh decoding.</p></div>
+<figure><div class="triptych shapes"><span>Input</span><span>FULL-50</span><strong>BoundaryDelta</strong>
+<a href="assets/object1-input-original.png" title="Open original PNG"><img src="assets/object1-input-original.png" width="1024" height="1024" alt="Object 3D1, conditioning image" loading="lazy"></a>
+<a href="assets/object1-full-original.png" title="Open original PNG"><img src="assets/object1-full-original.png" width="512" height="512" alt="Object 3D1, 50-call shape" loading="lazy"></a>
+<a href="assets/object1-bd-original.png" title="Open original PNG"><img src="assets/object1-bd-original.png" width="512" height="512" alt="Object 3D1, 17-call BoundaryDelta shape" loading="lazy"></a>
+<a href="assets/object3-input-original.png" title="Open original PNG"><img src="assets/object3-input-original.png" width="1024" height="1024" alt="Object 3D3, conditioning image" loading="lazy"></a>
+<a href="assets/object3-full-original.png" title="Open original PNG"><img src="assets/object3-full-original.png" width="512" height="512" alt="Object 3D3, 50-call shape" loading="lazy"></a>
+<a href="assets/object3-bd-original.png" title="Open original PNG"><img src="assets/object3-bd-original.png" width="512" height="512" alt="Object 3D3, 17-call BoundaryDelta shape" loading="lazy"></a>
+</div>
+<figcaption>Same input and camera view. BoundaryDelta uses 17 calls. <a class="geometry" href="assets/geometry.png" target="_blank" rel="noopener">View all five columns ↗</a></figcaption></figure>
+</div>
+</section>
+<section id="citation">
+<div class="fighead"><h2>Citation</h2><div class="citeTools"><a id="saveBib" class="button" download="BoundaryDelta.bib" aria-label="Download BibTeX citation"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>.bib</a><button class="button" id="copyBtn"><svg aria-hidden="true"><use href="#copy"/></svg><span aria-live="polite">Copy BibTeX</span></button></div></div>
+<pre id="bib">@inproceedings{iablochnikov2027boundarydelta,
+  title = {{BoundaryDelta}: Spline-Integrated Average-Velocity Prediction for Efficient Diffusion Sampling},
+  author = {Iablochnikov, Viacheslav and Zhao, Tong and Zhang, Chi},
+  booktitle = {International Conference on Learning Representations},
+  year = {2027},
+  url = {https://openreview.net/forum?id=lGdT4Lf7Bc}
+}</pre>
+</section>
+</article>
+</main>
+<footer><a href="#top"><img src="mark.svg" width="32" height="30" alt="">BoundaryDelta</a><a href="#top">Back to top ↑</a></footer>
+<dialog id="studyZoom" aria-label="Enlarged example">
+<img alt="">
+<button type="button" aria-label="Close image" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button>
+</dialog>
+</body>
+</html>
